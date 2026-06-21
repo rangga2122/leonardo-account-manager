@@ -10,12 +10,13 @@ import json
 import sqlite3
 import secrets
 import time
+import hashlib
 import urllib.request
 import urllib.error
 from datetime import datetime
 from pathlib import Path
-from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, FileResponse
+from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.responses import HTMLResponse, JSONResponse, FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
@@ -34,6 +35,53 @@ DATA_DIR.mkdir(exist_ok=True)
 # Supabase config
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "https://szkyrhmjzduydluqyuby.supabase.co")
 SUPABASE_KEY = os.environ.get("SUPABASE_KEY", "")
+
+# ============================================
+# AUTH
+# ============================================
+SESSIONS = {}  # token → expiry timestamp
+
+def get_password_hash():
+    """Ambil password hash dari Supabase app_settings."""
+    result = supabase_request("GET", "app_settings?key=eq.admin_password_hash&select=value")
+    if result and len(result) > 0:
+        return result[0]["value"]
+    return None
+
+def verify_password(password):
+    """Verify password against hash di Supabase."""
+    stored = get_password_hash()
+    if not stored:
+        return False
+    parts = stored.split(":")
+    if len(parts) != 2:
+        return False
+    salt, expected_hash = parts
+    hashed = hashlib.sha256((salt + password).encode()).hexdigest()
+    return hashed == expected_hash
+
+def create_session():
+    """Buat session token baru."""
+    token = secrets.token_urlsafe(32)
+    SESSIONS[token] = time.time() + 86400 * 7  # 7 hari
+    return token
+
+def verify_session(request):
+    """Cek apakah request punya valid session cookie."""
+    token = request.cookies.get("session")
+    if not token:
+        return False
+    expiry = SESSIONS.get(token)
+    if not expiry:
+        return False
+    if time.time() > expiry:
+        del SESSIONS[token]
+        return False
+    return True
+
+# Paths yang tidak butuh auth
+PUBLIC_PATHS = {"/api/login", "/api/logout"}
+PUBLIC_PREFIXES = ("/login", "/assets/")
 
 # ============================================
 # SUPABASE SYNC
@@ -208,6 +256,159 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# ============================================
+# AUTH MIDDLEWARE
+# ============================================
+@app.middleware("http")
+async def auth_middleware(request: Request, call_next):
+    path = request.url.path
+
+    # Public paths: login page, assets, login/logout API, redeem API (untuk buyer)
+    if path in PUBLIC_PATHS or path.startswith(PUBLIC_PREFIXES) or path == "/api/redeem" or path == "/favicon.ico":
+        return await call_next(request)
+
+    # Cek session
+    if verify_session(request):
+        return await call_next(request)
+
+    # API calls → 401 JSON
+    if path.startswith("/api/"):
+        return JSONResponse({"detail": "Not authenticated"}, status_code=401)
+
+    # Web pages → redirect ke /login
+    return RedirectResponse(url="/login", status_code=302)
+
+
+# ============================================
+# LOGIN / LOGOUT
+# ============================================
+LOGIN_HTML = """<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Login — Leonardo Account Manager</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background: #0f172a;
+    color: #e2e8f0;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 100vh;
+  }
+  .login-card {
+    background: #1e293b;
+    border: 1px solid #334155;
+    border-radius: 12px;
+    padding: 40px;
+    width: 100%;
+    max-width: 360px;
+    box-shadow: 0 4px 24px rgba(0,0,0,0.3);
+  }
+  h1 {
+    font-size: 20px;
+    margin-bottom: 24px;
+    text-align: center;
+    color: #818cf8;
+  }
+  input {
+    width: 100%;
+    padding: 12px 14px;
+    background: #0f172a;
+    border: 1px solid #334155;
+    border-radius: 8px;
+    color: #e2e8f0;
+    font-size: 16px;
+    margin-bottom: 16px;
+    outline: none;
+  }
+  input:focus { border-color: #6366f1; }
+  button {
+    width: 100%;
+    padding: 12px;
+    background: #6366f1;
+    border: none;
+    border-radius: 8px;
+    color: white;
+    font-size: 16px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.2s;
+  }
+  button:hover { background: #4f46e5; }
+  .error {
+    color: #f87171;
+    font-size: 14px;
+    text-align: center;
+    margin-bottom: 16px;
+    display: none;
+  }
+</style>
+</head>
+<body>
+  <div class="login-card">
+    <h1>🔒 Leonardo Account Manager</h1>
+    <div class="error" id="err">Password salah</div>
+    <form id="form">
+      <input type="password" id="password" placeholder="Password" autofocus>
+      <button type="submit">Masuk</button>
+    </form>
+  </div>
+  <script>
+    document.getElementById('form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const password = document.getElementById('password').value;
+      const res = await fetch('/api/login', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({password})
+      });
+      if (res.ok) {
+        window.location.href = '/';
+      } else {
+        document.getElementById('err').style.display = 'block';
+        document.getElementById('password').value = '';
+      }
+    });
+  </script>
+</body>
+</html>"""
+
+@app.get("/login")
+async def login_page():
+    return HTMLResponse(LOGIN_HTML)
+
+class LoginRequest(BaseModel):
+    password: str
+
+@app.post("/api/login")
+async def api_login(req: LoginRequest):
+    if not verify_password(req.password):
+        raise HTTPException(401, "Password salah")
+    token = create_session()
+    resp = JSONResponse({"status": "ok"})
+    resp.set_cookie(
+        key="session",
+        value=token,
+        httponly=True,
+        secure=True,
+        samesite="lax",
+        max_age=86400 * 7,
+    )
+    return resp
+
+@app.post("/api/logout")
+async def api_logout(request: Request):
+    token = request.cookies.get("session")
+    if token and token in SESSIONS:
+        del SESSIONS[token]
+    resp = JSONResponse({"status": "ok"})
+    resp.delete_cookie("session")
+    return resp
 
 # ============================================
 # API ENDPOINTS
