@@ -282,10 +282,9 @@ async def api_redeem(req: RedeemRequest):
     if account["status"] == "revoked":
         conn.close()
         raise HTTPException(403, "Account is blocked")
-    if account["status"] == "redeemed":
-        conn.close()
-        raise HTTPException(409, "Code already redeemed")
 
+    # Redeem bisa berkali-kali (user login di HP & PC, dll).
+    # Tapi tetap tandai status redeemed + update redeemed_at.
     now = datetime.now().isoformat()
     conn.execute("""
         UPDATE accounts SET status = 'redeemed', redeemed_at = ?, sold_at = COALESCE(sold_at, ?)
