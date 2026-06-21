@@ -1,0 +1,300 @@
+:root {
+  color-scheme: dark;
+  --bg: #0f172a;
+  --panel: #17223c;
+  --panel-2: #101b31;
+  --line: #263555;
+  --text: #f8fafc;
+  --muted: #9aa7c7;
+  --accent: #e94560;
+  --ok: #00d68f;
+  --warn: #f59e0b;
+  --bad: #ff3d71;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: "Segoe UI", Arial, sans-serif;
+}
+
+button,
+input {
+  font: inherit;
+}
+
+button,
+.primary-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 0;
+  border-radius: 8px;
+  padding: 10px 13px;
+  background: #233255;
+  color: var(--text);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.primary-button {
+  background: var(--accent);
+}
+
+.primary-button input {
+  display: none;
+}
+
+.danger {
+  background: #4b1930;
+  color: #ffd7e0;
+}
+
+.small {
+  padding: 8px;
+}
+
+.app {
+  width: min(1180px, calc(100vw - 32px));
+  margin: 0 auto;
+  padding: 24px 0 40px;
+}
+
+.hero,
+.redeem-panel,
+.table-panel,
+.api-panel,
+.message {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+}
+
+.hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 20px;
+}
+
+h1,
+h2,
+p {
+  margin: 0;
+}
+
+h1 {
+  font-size: 28px;
+}
+
+h2 {
+  font-size: 16px;
+}
+
+p {
+  margin-top: 6px;
+  color: var(--muted);
+}
+
+.safe-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 999px;
+  padding: 9px 12px;
+  background: #073829;
+  color: var(--ok);
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.toolbar,
+.stats {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+}
+
+.stat {
+  display: flex;
+  min-width: 170px;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 13px;
+  background: var(--panel-2);
+}
+
+.stat strong,
+.stat span {
+  display: block;
+}
+
+.stat strong {
+  font-size: 22px;
+}
+
+.stat span {
+  color: var(--muted);
+}
+
+.redeem-panel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 14px;
+  padding: 16px;
+}
+
+.redeem-form {
+  display: flex;
+  gap: 8px;
+}
+
+input {
+  min-width: 240px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: #0c1629;
+  color: var(--text);
+}
+
+.message {
+  margin-top: 14px;
+  padding: 12px 14px;
+  color: var(--muted);
+}
+
+.table-panel,
+.api-panel {
+  margin-top: 14px;
+  padding: 16px;
+}
+
+.table-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.search input {
+  min-width: 280px;
+}
+
+.table {
+  overflow-x: auto;
+}
+
+.table-row {
+  display: grid;
+  grid-template-columns: 110px 190px 80px 110px 110px minmax(290px, 1fr);
+  gap: 10px;
+  align-items: center;
+  min-width: 920px;
+  border-bottom: 1px solid var(--line);
+  padding: 10px 0;
+}
+
+.table-row.header {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.name {
+  font-weight: 800;
+}
+
+code {
+  color: #b4c7ff;
+}
+
+.pill {
+  width: fit-content;
+  border-radius: 999px;
+  padding: 5px 9px;
+  background: #263555;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.pill.available {
+  background: #063827;
+  color: var(--ok);
+}
+
+.pill.sold,
+.pill.redeemed {
+  background: #3c2b06;
+  color: var(--warn);
+}
+
+.pill.revoked {
+  background: #4b1930;
+  color: var(--bad);
+}
+
+.actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.empty {
+  padding: 28px;
+  color: var(--muted);
+  text-align: center;
+}
+
+pre {
+  overflow-x: auto;
+  margin: 12px 0 0;
+  border-radius: 8px;
+  padding: 14px;
+  background: #08111f;
+  color: #c7d2fe;
+}
+
+@media (max-width: 760px) {
+  .hero,
+  .redeem-panel,
+  .table-top {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .redeem-form {
+    flex-direction: column;
+  }
+
+  input,
+  .search input {
+    min-width: 0;
+    width: 100%;
+  }
+}
