@@ -277,7 +277,7 @@ async def api_redeem(req: RedeemRequest):
         conn.close()
         raise HTTPException(404, "Code not found")
 
-    account = row_to_safe_dict(row)
+    account = row_to_dict(row)
 
     if account["status"] == "revoked":
         conn.close()
@@ -299,6 +299,7 @@ async def api_redeem(req: RedeemRequest):
         "account": account["name"],
         "credits": account["credits"],
         "code": code,
+        "auth_data": account["auth_data"],
     }
 
 
