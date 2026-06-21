@@ -300,19 +300,22 @@ function App() {
         <pre>{`POST /api/accounts/import
 Content-Type: application/json
 
-// Single akun:
+// Single akun (full auth data disimpan apa adanya):
 {
   "email": "xxx@mozmail.com",
   "credits": 8435,
   "auth_mode": "canva-sso",
-  "access_token": "eyJ...",   // diterima, TIDAK disimpan
-  "cookie": "..."              // diterima, TIDAK disimpan
+  "access_token": "eyJ...",
+  "refresh_token": "eyJ...",
+  "session_cookie": "__Secure-...",
+  "all_cookies": "...",
+  "expires_at": 1782013367
 }
 
 // Bulk (array):
 [
-  {"email": "a@mozmail.com", "credits": 8435, "access_token": "..."},
-  {"email": "b@mozmail.com", "credits": 8435, "access_token": "..."}
+  {"email": "a@mozmail.com", "credits": 8435, "access_token": "...", "refresh_token": "..."},
+  {"email": "b@mozmail.com", "credits": 8500, "access_token": "...", "refresh_token": "..."}
 ]
 
 Response:

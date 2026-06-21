@@ -1,13 +1,13 @@
 """
 Leonardo Account Manager — Backend API
-FastAPI server untuk mengelola akun Leonardo AI (inventory, kode unik, redeem).
-Tidak menyimpan token/cookie di response — field sensitif di-strip saat import.
+FastAPI server untuk mengelola akun Leonardo AI.
+Menyimpan FULL auth data (access_token, refresh_token, cookies, dll) apa adanya.
+Script auto-create di PC kirim JSON lengkap → server simpan apa adanya.
 """
 import os
 import json
 import sqlite3
 import secrets
-import string
 import time
 from datetime import datetime
 from pathlib import Path
@@ -27,13 +27,6 @@ DB_PATH = BASE_DIR / "data" / "accounts.db"
 DIST_DIR = BASE_DIR / "dist"
 DATA_DIR = BASE_DIR / "data"
 DATA_DIR.mkdir(exist_ok=True)
-
-# Field sensitif yang di-strip saat import
-SENSITIVE_KEYS = {
-    "access_token", "refresh_token", "session_token", "session_cookie",
-    "cookie_header", "all_cookies", "leonardo_cookies", "cookie",
-    "localStorage", "sessionStorage", "user_info",
-}
 
 # ============================================
 # DATABASE
@@ -59,13 +52,7 @@ def init_db():
             sold_at TEXT,
             redeemed_at TEXT,
             revoked_at TEXT,
-            safe_meta TEXT
-        )
-    """)
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS settings (
-            key TEXT PRIMARY KEY,
-            value TEXT
+            auth_data TEXT
         )
     """)
     conn.commit()
@@ -81,21 +68,19 @@ def generate_code():
     part = lambda: "".join(secrets.choice(alphabet) for _ in range(4))
     return f"LEO-{part()}-{part()}-{part()}"
 
-def scrub_account(raw: dict) -> dict:
-    """Buang field sensitif dari akun."""
-    clean = {}
-    for k, v in (raw or {}).items():
-        if k not in SENSITIVE_KEYS:
-            clean[k] = v
-    return clean
-
 def row_to_dict(row):
     d = dict(row)
-    if d.get("safe_meta"):
+    if d.get("auth_data"):
         try:
-            d["safe_meta"] = json.loads(d["safe_meta"])
+            d["auth_data"] = json.loads(d["auth_data"])
         except:
             pass
+    return d
+
+def row_to_safe_dict(row):
+    """Return row tanpa auth_data (untuk list/dashboard)."""
+    d = dict(row)
+    d.pop("auth_data", None)
     return d
 
 # ============================================
@@ -114,28 +99,12 @@ app.add_middleware(
 # API ENDPOINTS
 # ============================================
 
-class AccountImport(BaseModel):
-    """Format upload akun dari PC/script auto-create."""
-    email: str = ""
-    credits: int = 0
-    auth_mode: str = "-"
-    access_token: str = ""  # diterima tapi di-strip, tidak disimpan
-    refresh_token: str = ""
-    cookie: str = ""
-    session_cookie: str = ""
-    all_cookies: str = ""
-    # Field tambahan opsional
-    source: str = "auto-create"
-    last_refresh_at: str = ""
-    next_refresh_at: str = ""
-
-
 @app.post("/api/accounts/import")
 async def api_import_account(request: Request):
     """
     Import akun dari script auto-create di PC.
-    Accept: single object atau array of objects.
-    Field sensitif (token, cookie) diterima tapi TIDAK disimpan.
+    Accept: single object, array, atau {accounts: [...]}.
+    Menyimpan FULL auth data apa adanya (access_token, refresh_token, cookie, dll).
     Auto-generate kode unik LEO-XXXX-XXXX-XXXX.
     """
     raw = await request.body()
@@ -148,7 +117,6 @@ async def api_import_account(request: Request):
     if isinstance(data, list):
         items = data
     elif isinstance(data, dict):
-        # Bisa {accounts: [...]} atau single object
         if "accounts" in data and isinstance(data["accounts"], list):
             items = data["accounts"]
         else:
@@ -178,28 +146,20 @@ async def api_import_account(request: Request):
         while conn.execute("SELECT id FROM accounts WHERE code = ?", (code,)).fetchone():
             code = generate_code()
 
-        # Scrub sensitive data
-        clean = scrub_account(item)
-
         # Tentukan name
         count = conn.execute("SELECT COUNT(*) as c FROM accounts").fetchone()["c"]
         name = f"Akun {count + 1}"
 
-        safe_meta = json.dumps({
-            "source": item.get("source", "auto-create"),
-            "lastRefreshAt": item.get("last_refresh_at"),
-            "nextRefreshAt": item.get("next_refresh_at"),
-            "hasSensitiveDataRemoved": True,
-            **{k: v for k, v in clean.items() if k not in ("email", "credits", "auth_mode")}
-        })
+        # Simpan FULL auth data apa adanya
+        auth_data = json.dumps(item, default=str)
 
         conn.execute("""
-            INSERT INTO accounts (code, name, email, credits, auth_mode, status, source_file, uploaded_at, safe_meta)
+            INSERT INTO accounts (code, name, email, credits, auth_mode, status, source_file, uploaded_at, auth_data)
             VALUES (?, ?, ?, ?, ?, 'available', ?, ?, ?)
         """, (
             code, name, email or "", int(credits), auth_mode,
             item.get("source_file", "auto-create"),
-            now, safe_meta
+            now, auth_data
         ))
         conn.commit()
 
@@ -218,7 +178,7 @@ async def api_import_account(request: Request):
 
 @app.get("/api/accounts")
 async def api_get_accounts(status: Optional[str] = None):
-    """Get semua akun. Optional filter by status."""
+    """Get semua akun. auth_data TIDAK dikirim di list (terlalu besar)."""
     conn = get_db()
     if status:
         rows = conn.execute("SELECT * FROM accounts WHERE status = ? ORDER BY id DESC", (status,)).fetchall()
@@ -226,9 +186,8 @@ async def api_get_accounts(status: Optional[str] = None):
         rows = conn.execute("SELECT * FROM accounts ORDER BY id DESC").fetchall()
     conn.close()
 
-    accounts = [row_to_dict(r) for r in rows]
+    accounts = [row_to_safe_dict(r) for r in rows]
 
-    # Stats
     total = len(accounts)
     available = sum(1 for a in accounts if a["status"] == "available")
     sold = sum(1 for a in accounts if a["status"] == "sold")
@@ -245,6 +204,17 @@ async def api_get_accounts(status: Optional[str] = None):
         "total_credits": total_credits,
         "accounts": accounts,
     }
+
+
+@app.get("/api/accounts/{account_id}")
+async def api_get_account_detail(account_id: int):
+    """Get detail 1 akun TERMASUK full auth_data."""
+    conn = get_db()
+    row = conn.execute("SELECT * FROM accounts WHERE id = ?", (account_id,)).fetchone()
+    conn.close()
+    if not row:
+        raise HTTPException(404, "Account not found")
+    return row_to_dict(row)
 
 
 @app.post("/api/accounts/{account_id}/sold")
@@ -307,7 +277,7 @@ async def api_redeem(req: RedeemRequest):
         conn.close()
         raise HTTPException(404, "Code not found")
 
-    account = row_to_dict(row)
+    account = row_to_safe_dict(row)
 
     if account["status"] == "revoked":
         conn.close()
@@ -334,7 +304,7 @@ async def api_redeem(req: RedeemRequest):
 
 @app.get("/api/accounts/export")
 async def api_export():
-    """Export semua inventory (safe, tanpa token)."""
+    """Export semua inventory TERMASUK full auth_data."""
     conn = get_db()
     rows = conn.execute("SELECT * FROM accounts ORDER BY id").fetchall()
     conn.close()
@@ -359,7 +329,7 @@ async def api_stats():
     conn = get_db()
     rows = conn.execute("SELECT * FROM accounts").fetchall()
     conn.close()
-    accounts = [row_to_dict(r) for r in rows]
+    accounts = [row_to_safe_dict(r) for r in rows]
 
     return {
         "total": len(accounts),
